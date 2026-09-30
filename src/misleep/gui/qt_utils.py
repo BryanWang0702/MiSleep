@@ -184,7 +184,8 @@ class ChannelListModel(QAbstractListModel):
         self.endResetModel()
 
 
-def cal_draw_spectrum(data, sf, nperseg, freq_band=None, relative=None, nfft=None, gaussian_sigma=None):
+def cal_draw_spectrum(data, sf, nperseg, freq_band=None, relative=None, nfft=None,
+                      gaussian_sigma=None, frequency_step=None):
     """Calculate a power spectrum and return it together with a figure.
 
     Parameters
@@ -203,6 +204,8 @@ def cal_draw_spectrum(data, sf, nperseg, freq_band=None, relative=None, nfft=Non
         Number of FFT points.
     gaussian_sigma : float, optional
         Gaussian smoothing sigma.
+    frequency_step : float, optional
+        Regular frequency spacing derived from the selected FFT duration.
 
     Returns
     -------
@@ -228,7 +231,7 @@ def cal_draw_spectrum(data, sf, nperseg, freq_band=None, relative=None, nfft=Non
         P = gaussian_filter1d(P, sigma=gaussian_sigma)
 
     if freq_band is not None:
-        F, P = _select_frequency_band(F, P, freq_band)
+        F, P = _select_frequency_band(F, P, freq_band, frequency_step)
 
     if relative:
         total = sum(P)

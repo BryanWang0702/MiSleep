@@ -5,6 +5,17 @@ All notable changes to MiSleep are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Regular spectral export frequency grid**: State Spectral and the spectrum
+  window interpolate power onto the nominal frequency spacing selected by the
+  FFT duration (e.g. 0.1 Hz for 10 s), including exact band endpoints.
+  Fractional sample rates no longer produce drifting frequency labels or
+  duplicate near-boundary rows. Excel contains the regular numeric values,
+  rather than merely displaying rounded labels.
+
 ## [0.3.4] — 2026-09-30
 
 ### Fixed

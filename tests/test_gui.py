@@ -767,6 +767,46 @@ def test_data_export_always_restores_main_window(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not _pyside6_available(), reason="PySide6 not installed")
+@pytest.mark.parametrize("use_nfft", [False, True])
+def test_state_spectral_export_regular_frequencies(
+        fresh_config, tmp_path, monkeypatch, use_nfft):
+    """The real Excel export uses the nominal FFT grid at fractional sf."""
+    import numpy as np
+    import pandas as pd
+    from PySide6.QtWidgets import QApplication, QFileDialog
+    from misleep.data import MiAnnotation, MiData
+    from misleep.gui.dialogs import StateSpectralDialog
+
+    app = QApplication.instance() or QApplication([])
+    sf = 100.23
+    data = MiData(
+        signals=[np.random.default_rng(21).standard_normal(int(sf * 60))],
+        channels=["EEG"], sf=[sf], time="20240409-18:00:00")
+    annotation = MiAnnotation([1] * 60, state_map={1: "NREM"})
+    fresh_config["gui"]["openpath"] = "fractional.mat"
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory",
+                        staticmethod(lambda *args, **kwargs: str(tmp_path)))
+    dialog = StateSpectralDialog(config=fresh_config)
+    dialog.dialog_show(data.channels)
+    dialog.BPFilterCheckBox.setChecked(False)
+    dialog.RejectArtifactCheckBox.setChecked(False)
+    dialog.HourSegmentCheckBox.setChecked(False)
+    dialog.nfftCheckBox.setChecked(use_nfft)
+    dialog.nfftSpinBox.setValue(20)
+    dialog.BPLow.setValue(0.5)
+    dialog.BPHigh.setValue(30)
+    assert dialog.spectral_analysis(data, annotation, fresh_config) is True
+    exported = pd.read_excel(tmp_path / "fractional_power_results.xlsx")
+    step = 0.05 if use_nfft else 0.1
+    expected = np.round(np.arange(round(0.5 / step), round(30 / step) + 1) * step, 12)
+    np.testing.assert_allclose(exported.frequency, expected, rtol=0, atol=1e-12)
+    assert exported.frequency.iloc[-1] == 30
+    assert (exported.power >= 0).all()
+    dialog.close()
+    app.processEvents()
+
+
+@pytest.mark.skipif(not _pyside6_available(), reason="PySide6 not installed")
 def test_state_spectral_hour_columns_preserve_empty_zt_slots(
         fresh_config, tmp_path, monkeypatch):
     """Hourly state spectra stay aligned to ZT0..ZTn despite empty hours."""

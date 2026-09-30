@@ -449,6 +449,8 @@ class StateSpectralDialog(QDialog, Ui_StateSpectralDialog):
         nfft = int(self.nfftSpinBox.value() * sf) if self.nfftCheckBox.isChecked() else None
         if nfft is not None and nfft < nperseg:
             nfft = None
+        frequency_step = 1.0 / (
+            self.nfftSpinBox.value() if nfft is not None else win_length)
 
         gaussian_sigma = self.GaussianSpinBox.value() if self.GaussianCheckBox.isChecked() else None
 
@@ -472,7 +474,8 @@ class StateSpectralDialog(QDialog, Ui_StateSpectralDialog):
         spectra = {
             state: cal_draw_spectrum(data=data, sf=sf, nperseg=nperseg,
                                      freq_band=freq_band, relative=relative,
-                                     nfft=nfft, gaussian_sigma=gaussian_sigma)
+                                     nfft=nfft, gaussian_sigma=gaussian_sigma,
+                                     frequency_step=frequency_step)
             for state, data in state_data.items()
         }
 
@@ -492,7 +495,8 @@ class StateSpectralDialog(QDialog, Ui_StateSpectralDialog):
                         power = cal_draw_spectrum(
                             data=data, sf=sf, nperseg=nperseg,
                             freq_band=freq_band, relative=relative, nfft=nfft,
-                            gaussian_sigma=gaussian_sigma)[0][1]
+                            gaussian_sigma=gaussian_sigma,
+                            frequency_step=frequency_step)[0][1]
                         hour_spec[state].append(power)
                     else:
                         hour_spec[state].append(None)

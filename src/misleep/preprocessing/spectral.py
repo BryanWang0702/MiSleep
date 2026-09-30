@@ -9,7 +9,7 @@ from scipy.signal import stft, welch
 from misleep.preprocessing.filtering import signal_filter
 
 
-def _select_frequency_band(freq, power, band):
+def _select_frequency_band(freq, power, band, frequency_step=None):
     """Crop on the true FFT axis and interpolate exact band endpoints.
 
     Fractional sample rates and integer FFT lengths need not place a bin
@@ -17,8 +17,27 @@ def _select_frequency_band(freq, power, band):
     or relabel an out-of-band bin as the boundary. Interpolate power between
     the two surrounding bins instead, without extrapolating beyond the axis.
     The frequency dimension is the first axis of ``power``.
+    With ``frequency_step``, interpolate onto a regular zero-anchored grid
+    (e.g. 0.5, 0.6, ..., 30 Hz for a ten-second FFT setting).
     """
     low, high = band
+    if frequency_step is not None:
+        if not np.isfinite(frequency_step) or frequency_step <= 0:
+            raise ValueError("frequency_step must be finite and positive")
+        low, high = max(low, freq[0]), min(high, freq[-1])
+        if low > high:
+            return freq[:0], power[:0]
+        first = int(np.ceil(low / frequency_step))
+        last = int(np.floor(high / frequency_step))
+        grid = np.round(np.arange(first, last + 1) * frequency_step, 12)
+        grid = grid[(grid > low) & (grid < high)]
+        grid = np.unique(np.concatenate(([low], grid, [high])))
+        right = np.clip(np.searchsorted(freq, grid), 1, len(freq) - 1)
+        left = right - 1
+        weight = (grid - freq[left]) / (freq[right] - freq[left])
+        weight = weight.reshape((-1,) + (1,) * (power.ndim - 1))
+        values = power[left] + weight * (power[right] - power[left])
+        return grid, values
     selected = (freq >= low) & (freq <= high)
     result_freq = freq[selected]
     result_power = power[selected]
@@ -40,7 +59,8 @@ def _select_frequency_band(freq, power, band):
     return result_freq, result_power
 
 
-def spectrum(signal, sf, band=None, relative=True, win_sec=1, nfft=None, gaussian_sigma=None):
+def spectrum(signal, sf, band=None, relative=True, win_sec=1, nfft=None, gaussian_sigma=None,
+             frequency_step=None):
     """Calculate the (Welch) power spectrum of a signal.
 
     The signal is band-pass filtered to ``band`` first, then the power
@@ -62,6 +82,8 @@ def spectrum(signal, sf, band=None, relative=True, win_sec=1, nfft=None, gaussia
         Number of FFT points.
     gaussian_sigma : float, optional
         Sigma for Gaussian smoothing of the PSD.
+    frequency_step : float, optional
+        Interpolate onto this regular frequency grid for display/export.
 
     Returns
     -------
@@ -87,7 +109,7 @@ def spectrum(signal, sf, band=None, relative=True, win_sec=1, nfft=None, gaussia
     freq, psd = welch(signal, sf, nperseg=int(sf * win_sec), nfft=nfft, scaling="density")
     psd = gaussian_filter1d(psd, sigma=gaussian_sigma) if gaussian_sigma is not None else psd
 
-    freq, psd = _select_frequency_band(freq, psd, band)
+    freq, psd = _select_frequency_band(freq, psd, band, frequency_step)
 
     total_power = simpson(psd, x=freq)
     if relative and total_power > 0:
@@ -96,7 +118,8 @@ def spectrum(signal, sf, band=None, relative=True, win_sec=1, nfft=None, gaussia
     return freq, psd
 
 
-def spectrogram(signal, sf, band=None, step=0.2, win_sec=2, norm=False, nfft=None):
+def spectrogram(signal, sf, band=None, step=0.2, win_sec=2, norm=False, nfft=None,
+                frequency_step=None):
     """Calculate the spectrogram of a signal with the STFT.
 
     Parameters
@@ -115,6 +138,8 @@ def spectrogram(signal, sf, band=None, step=0.2, win_sec=2, norm=False, nfft=Non
         Whether to normalize the power across frequencies at each time point.
     nfft : int, optional
         Number of FFT points.
+    frequency_step : float, optional
+        Interpolate power onto this regular frequency grid for display/export.
 
     Returns
     -------
@@ -149,7 +174,7 @@ def spectrogram(signal, sf, band=None, step=0.2, win_sec=2, norm=False, nfft=Non
                      noverlap=noverlap, padded=False, boundary="zeros")
 
     Sxx = np.square(np.abs(Sxx))
-    f, Sxx = _select_frequency_band(f, Sxx, band)
+    f, Sxx = _select_frequency_band(f, Sxx, band, frequency_step)
 
     if norm:
         sum_power = Sxx.sum(0).reshape(1, -1)

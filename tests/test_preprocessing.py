@@ -122,6 +122,35 @@ def test_spectral_band_power_interpolates_boundaries():
     np.testing.assert_array_equal(selected, freq)
 
 
+@pytest.mark.parametrize("fft_seconds", [5, 10, 20])
+def test_spectral_export_regular_grid(fft_seconds):
+    """All bins, not only endpoints, follow the selected FFT duration."""
+    from scipy.signal import welch
+    from misleep.gui.qt_utils import cal_draw_spectrum
+
+    sf = 100.23
+    signal = np.random.default_rng(24).standard_normal(6000)
+    nfft = int(sf * fft_seconds)
+    step = 1.0 / fft_seconds
+    expected = np.round(np.arange(np.ceil(0.5 / step), 30 / step + 1) * step, 12)
+    if expected[0] != 0.5:
+        expected = np.concatenate(([0.5], expected))
+    spec, figure = cal_draw_spectrum(
+        signal, sf, nperseg=int(sf * 5), nfft=nfft,
+        freq_band=[0.5, 30], relative=False, frequency_step=step)
+    np.testing.assert_array_equal(spec[0], expected)
+    raw_freq, raw_power = welch(signal, sf, nperseg=int(sf * 5), nfft=nfft)
+    np.testing.assert_allclose(spec[1], np.interp(expected, raw_freq, raw_power))
+    figure.clear()
+    freq, _ = spectrum(signal, sf, win_sec=5, nfft=nfft,
+                       relative=False, frequency_step=step)
+    np.testing.assert_array_equal(freq, expected)
+    freq, times, power = spectrogram(signal, sf, win_sec=5, nfft=nfft,
+                                     frequency_step=step)
+    np.testing.assert_array_equal(freq, expected)
+    assert power.shape == (len(freq), len(times))
+
+
 def test_spectrogram(midata):
     f, t, Sxx = spectrogram(midata.signals[0], midata.sf[0], band=[0.5, 30], step=1, win_sec=2)
     assert f.shape[0] == Sxx.shape[0]

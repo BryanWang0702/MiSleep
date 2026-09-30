@@ -2276,6 +2276,8 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             win_sec = end_ - start_
         if nfft < int(win_sec * self.midata.sf[channel]):
             nfft = int(win_sec * self.midata.sf[channel])
+        frequency_step = 1.0 / max(
+            float(self.config["spec"]["nfft_sec"]), win_sec)
 
         try:
             spec_window = self._ensure_dialog("spec_window", SpecWindow)
@@ -2287,13 +2289,15 @@ class MainWindow(QMainWindow, Ui_MiSleep):
                 nfft=nfft,
                 gaussian_sigma=float(self.config["spec"]["gaussian_sigma"]),
                 win_sec=win_sec,
+                frequency_step=frequency_step,
                 relative=False)
 
             f, t, Sxx = spectrogram(
                 signal=signal_data,
                 sf=self.midata.sf[channel],
                 band=freq_range,
-                step=1, win_sec=win_sec, norm=False, nfft=nfft)
+                step=1, win_sec=win_sec, norm=False, nfft=nfft,
+                frequency_step=frequency_step)
 
             bandPower = band_power(psd=psd, freq=freq,
                                    bands=[[0.5, 4, "delta"], [4, 9, "theta"]])
