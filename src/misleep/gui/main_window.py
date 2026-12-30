@@ -43,7 +43,6 @@ from misleep.data import MiAnnotation, MiData
 from misleep.gui.config_dialog import SettingsDialog
 from misleep.gui.dialogs import (
     AboutDialog,
-    AutoStageCausalTransformerDialog,
     AutoStageLightGBMDialog,
     EventListDialog,
     HorizontalLineDialog,
@@ -96,6 +95,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
 
         # Load configuration first so the GUI can honor the user's theme.
         self.config = load_config()
+        self.config["gui"]["version"] = "v" + _pkg_version
 
         # Apply the selected theme (light / dark): Qt style + fonts +
         # matplotlib defaults, so the plot area matches the chrome.
@@ -228,7 +228,6 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         self.swa_detection_dialog = None
         self.spindel_detection_dialog = None
         self.auto_stage_lightGBM_dialog = None
-        self.auto_stage_causalTransformer_dialog = None
 
         # Check whether operations are saved or not
         self.is_saved = True
@@ -519,7 +518,15 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         self.actionSWA_detection.triggered.connect(self.swa_detection)
         self.actionSpindle_Detection.triggered.connect(self.spindle_detection)
         self.actionLightGBM.triggered.connect(self.auto_stage_LightGBM)
-        self.actionCausalTransformer.triggered.connect(self.auto_stage_CausalTransformer)
+        self.menuTools.addSeparator()
+        self.undo_action = self.menuTools.addAction("Undo annotation")
+        self.redo_action = self.menuTools.addAction("Redo annotation")
+        self.addActions([self.undo_action, self.redo_action])
+        self.undo_action.setShortcut(QKeySequence("Ctrl+Z"))
+        self.redo_action.setShortcut(QKeySequence("Ctrl+Y"))
+        self.undo_action.triggered.connect(lambda: self.restore_annotation(False))
+        self.redo_action.triggered.connect(lambda: self.restore_annotation(True))
+        self._reset_history()
         self.actionSaveData.triggered.connect(self.save_data)
 
         # Spectrogram percentile
@@ -791,21 +798,20 @@ class MainWindow(QMainWindow, Ui_MiSleep):
                 f"Data file not found:\n{data_path}")
             return
 
-        self.data_path = data_path
-        self.midata = None
+        if not self._can_replace_annotation():
+            return
         try:
-            self.midata = load_signal(self.data_path)
-            if not isinstance(self.midata, MiData):
+            loaded = load_signal(data_path)
+            if not isinstance(loaded, MiData):
                 raise ValueError("The reader did not return valid MiData")
         except Exception as exc:
-            logger.exception("Could not load signal file %s", self.data_path)
+            logger.exception("Could not load signal file %s", data_path)
             QMessageBox.critical(
                 self, "Could not load data",
                 f"MiSleep could not open this signal file.\n\n{exc}")
-            self.data_path = ""
-            self.change_Bts_status(True)
-            self.mianno = None
             return
+        self.data_path = data_path
+        self.midata = loaded
         read_elapsed = time.perf_counter() - load_started
 
         # Save config
@@ -866,6 +872,9 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             QMessageBox.about(self, "Error", f"Annotation file not found:\n{anno_path}")
             return
 
+        if not self._can_replace_annotation():
+            return
+        previous_path = self.anno_path
         self.anno_path = anno_path
         _mianno = self.mianno
 
@@ -886,17 +895,21 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             else:
                 QMessageBox.critical(self, "Could not load annotation",
                                      "The annotation file is invalid.")
-                self.anno_path = ""
+                self.anno_path = previous_path
                 self.mianno = _mianno
                 return
         except Exception as exc:
             logger.exception("Could not load annotation file %s", self.anno_path)
             QMessageBox.critical(self, "Could not load annotation",
                                  f"MiSleep could not open this annotation.\n\n{exc}")
-            self.anno_path = ""
+            self.anno_path = previous_path
             self.mianno = _mianno
             return
 
+        if self.midata is not None and abs(self.midata.duration - self.mianno.anno_length) >= 600:
+            self.mianno, self.anno_path = _mianno, previous_path
+            QMessageBox.critical(self, "Could not load annotation", "Data and annotation durations differ.")
+            return
         # Save config
         self.save_config({"openpath": self.anno_path})
 
@@ -931,6 +944,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
 
         if isinstance(self.midata, MiData) and not isinstance(self.mianno, MiAnnotation):
             self.mianno = create_new_mianno(self.midata.duration)
+        self._reset_history()
         self._hypo_revision += 1
 
         self.show_idx = list(range(self.midata.n_channels))
@@ -989,6 +1003,8 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             os.path.basename(self.data_path),
             self.midata.n_channels, self.total_seconds)
 
+        self.is_saved = True
+        self.AnnotationPathLabel.setText("Annotation path:")
         # Start the auto-save timer (5 min)
         self.save_timer.start(60 * 5 * 1000)
 
@@ -1561,7 +1577,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
 
         The state bands only change when the annotation changes; they are
         rebuilt lazily and reused across page flips. When the annotation
-        carries per-second auto-staging confidence (``mianno._auto_conf``),
+        carries per-epoch auto-staging confidence (``mianno._auto_conf``),
         a second small axes below the hypnogram shows the confidence as a
         line with a horizontal threshold line - static, never recomputed
         on label edits or page flips.
@@ -1684,7 +1700,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         ax.clear()
         theme = resolved_theme(self._theme_name, self._tone_name)
         thr = float(getattr(self, "_auto_stage_conf_threshold", 0.6))
-        offset = 10.0  # the first epoch starts at W = 10 s
+        offset = getattr(self.mianno, "_auto_offset", 10.0)
         xs = offset + np.arange(len(conf)) * 5.0 + 2.5
         ax.plot(xs, conf, color=theme["accent"], linewidth=0.9, zorder=2)
         ax.axhline(thr, color=theme["danger"], linestyle="--",
@@ -1929,12 +1945,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
 
         if self.SleepStateRadio.isChecked():
             if event.button == 3:
-                # Right click: remove the line(s) at this second
-                for each in self.mianno.start_end:
-                    if each[0] == sec or each[1] == sec:
-                        self.mianno.start_end.remove(each)
-                        self.plot_signals()
-                        return
+                # In state mode only clear the temporary selection.
                 if len(self.start_end) == 0:
                     return
                 if len(self.start_end) >= 1 and sec == self.start_end[0]:
@@ -1960,9 +1971,12 @@ class MainWindow(QMainWindow, Ui_MiSleep):
 
         if self.MarkerRadio.isChecked():
             if event.button == 3:
-                for each in self.mianno.marker:
-                    if abs(each[0] - sec) <= 1:
-                        self.mianno.marker.remove(each)
+                keep = [v for v in self.mianno.marker if abs(v[0] - sec) > 1]
+                if len(keep) == len(self.mianno.marker):
+                    return
+                before = self._snapshot("marker")
+                self.mianno.marker[:] = keep
+                self._remember(before)
                 self.plot_signals()
                 self.plot_hypo()
                 return
@@ -1976,7 +1990,9 @@ class MainWindow(QMainWindow, Ui_MiSleep):
                 return
 
             label_name = self.label_dialog.label_name
+            before = self._snapshot("marker")
             self.mianno.marker.append([x, label_name])
+            self._remember(before)
             self.plot_marker_line()
 
             self.is_saved = False
@@ -1987,7 +2003,9 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             if event.button == 3:
                 for each in self.mianno.start_end:
                     if int(each[0]) == sec or int(each[1]) == sec:
+                        before = self._snapshot("start_end")
                         self.mianno.start_end.remove(each)
+                        self._remember(before)
                         self.plot_signals()
                         return
                 if len(self.start_end_ms) == 0:
@@ -2381,6 +2399,79 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         """Label the selected area with a custom state code (from config)."""
         self.append_sleep_state(sleep_type=state_code)
 
+    def _can_replace_annotation(self):
+        if self.is_saved or self.mianno is None:
+            return True
+        b = QMessageBox.StandardButton
+        choice = QMessageBox.question(self, "Unsaved annotation",
+                                      "Save changes before opening another file?",
+                                      b.Save | b.Discard | b.Cancel, b.Cancel)
+        return choice == b.Discard or (choice == b.Save and self.save_anno())
+
+    def _reset_history(self):
+        from collections import deque
+        self._pending_auto = False
+        self._undo = deque(maxlen=80)
+        self._redo = deque(maxlen=80)
+        self._history_owner = getattr(self, "mianno", None)
+        self._sync_history()
+
+    def _sync_history(self):
+        self.undo_action.setEnabled(bool(self._undo))
+        self.redo_action.setEnabled(bool(self._redo))
+
+    def _snapshot(self, kind, start=0, end=None):
+        from copy import deepcopy
+        if self._history_owner is not self.mianno:
+            self._reset_history()
+        a = self.mianno
+        if kind == "auto":
+            value = (tuple(a.sleep_state), getattr(a, "_auto_conf", None),
+                     getattr(a, "_auto_offset", 10.), self._auto_stage_conf_threshold)
+        elif kind == "state":
+            value = tuple(a.sleep_state[start:end])
+        else:
+            value = deepcopy(getattr(a, kind))
+        return kind, start, end, value
+
+    def _mark_changed(self):
+        self._hypo_revision += 1
+        self.is_saved = False
+        self.AnnotationPathLabel.setText("*Annotation path:")
+
+    def _remember(self, before):
+        if before[0] == "auto":
+            self._pending_auto = True
+        self._undo.append(before)
+        self._redo.clear()
+        self._sync_history()
+        self._mark_changed()
+
+    def restore_annotation(self, redo=False):
+        if self.mianno is None or self._history_owner is not self.mianno:
+            self._reset_history()
+            return
+        old, new = (self._redo, self._undo) if redo else (self._undo, self._redo)
+        if not old:
+            return
+        kind, start, end, value = old.pop()
+        new.append(self._snapshot(kind, start, end))
+        if kind == "auto":
+            self._pending_auto = True
+            labels, conf, offset, threshold = value
+            self.mianno.sleep_state[:] = labels
+            self.mianno._auto_conf = conf
+            self.mianno._auto_offset = offset
+            self._auto_stage_conf_threshold = threshold
+        elif kind == "state":
+            self.mianno.sleep_state[start:end] = value
+        else:
+            getattr(self.mianno, kind)[:] = value
+        self._sync_history()
+        self._mark_changed()
+        self.plot_signals()
+        self.plot_hypo()
+
     def append_sleep_state(self, sleep_type=None):
         """Assign a sleep state to the selected start-end area."""
         if len(self.start_end) != 2:
@@ -2388,12 +2479,12 @@ class MainWindow(QMainWindow, Ui_MiSleep):
                 self, "Info", "Please select a start end area in Sleep state mode")
             return
 
-        self.mianno.sleep_state[self.start_end[0]: self.start_end[1]] = \
-            [sleep_type] * (self.start_end[1] - self.start_end[0])
-        self._hypo_revision += 1
-
-        self.is_saved = False
-        self.AnnotationPathLabel.setText("*Annotation path:")
+        a, b = max(0, self.start_end[0]), min(len(self.mianno.sleep_state), self.start_end[1])
+        if b <= a or all(v == sleep_type for v in self.mianno.sleep_state[a:b]):
+            return
+        before = self._snapshot("state", a, b)
+        self.mianno.sleep_state[a:b] = [sleep_type] * (b - a)
+        self._remember(before)
         self.replot_sleep_state_bg(state=sleep_type)
         self.plot_hypo()
 
@@ -2413,8 +2504,10 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             return
 
         label_name = self.label_dialog.label_name
+        before = self._snapshot("start_end")
         self.mianno.start_end.append(
             [self.start_end_ms[0], self.start_end_ms[1], label_name])
+        self._remember(before)
         self.plot_start_end_label_line()
 
         self.is_saved = False
@@ -2497,7 +2590,9 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             swa_lst = dialog.swa_detection(
                 self.midata, self.mianno, self.config)
 
+            before = self._snapshot("start_end")
             self.mianno._start_end += [[each[0], each[4], "SWA"] for each in swa_lst]
+            self._remember(before)
             self.plot_start_end_label_line()
             self.is_saved = False
             self.AnnotationPathLabel.setText("*Annotation path:")
@@ -2518,7 +2613,9 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             spindle_lst = dialog.spindle_detection(
                 self.midata, self.mianno, self.config)
 
+            before = self._snapshot("start_end")
             self.mianno._start_end += [[each[0], each[1], "Spindle"] for each in spindle_lst]
+            self._remember(before)
             self.plot_start_end_label_line()
             self.is_saved = False
             self.AnnotationPathLabel.setText("*Annotation path:")
@@ -2536,52 +2633,15 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             dialog.exec()
             if dialog.closed:
                 return
-            # The dialog applies the predictions (cover-current or full
-            # overwrite), attaches the per-second confidence to the
-            # annotation, and returns the display threshold.
-            pred, save_anno, conf, conf_thr = dialog.auto_stage(
-                self.midata, self.mianno)
-
-            self._auto_stage_conf_threshold = float(conf_thr)
-            self._hypo_revision += 1
-
-            if save_anno:
-                self.save_anno()
-            self.is_saved = False
-            self.AnnotationPathLabel.setText("*Annotation path:")
+            with self._busy_operation():
+                before = self._snapshot("auto")
+                _, _, _, threshold = dialog.auto_stage(self.midata, self.mianno)
+                self._auto_stage_conf_threshold = float(threshold)
+                self._remember(before)
+            self.statusBar().showMessage("Review predictions. Ctrl+Z to undo, Ctrl+S to save.", 12000)
             self.plot_signals()
             self.plot_hypo()
-        except ImportError as e:
-            QMessageBox.about(self, "Error", str(e))
-            return
-        except Exception as e:
-            logger.error(f"Auto stage ERROR: {e}")
-            QMessageBox.about(self, "Error", "Auto stage ERROR")
-            return
-
-    def auto_stage_CausalTransformer(self):
-        """Auto stage with the causal-transformer model."""
-        try:
-            dialog = self._ensure_dialog(
-                "auto_stage_causalTransformer_dialog",
-                AutoStageCausalTransformerDialog)
-            dialog.show_chs(self.midata.channels)
-            dialog.exec()
-            if dialog.closed:
-                return
-            auto_stage_lst, save_anno = dialog.auto_stage(self.midata, self.mianno)
-
-            limit = min(len(self.mianno._sleep_state), len(auto_stage_lst))
-            self.mianno._sleep_state[:limit] = auto_stage_lst[:limit]
-            self._hypo_revision += 1
-
-            if save_anno:
-                self.save_anno()
-            self.is_saved = False
-            self.AnnotationPathLabel.setText("*Annotation path:")
-            self.plot_signals()
-            self.plot_hypo()
-        except ImportError as e:
+        except (ValueError, ImportError) as e:
             QMessageBox.about(self, "Error", str(e))
             return
         except Exception as e:
@@ -2600,24 +2660,27 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         just_save : bool
             Only save without touching the current annotation path.
         """
-        if self.anno_path == "":
-            anno_path, _ = QFileDialog.getOpenFileName(
-                self, "Select annotation file",
-                f"{self.config['gui']['openpath']}",
-                "txt Files (*.txt *.TXT)")
-            if anno_path == "":
-                return
-            if not just_save:
-                self.anno_path = anno_path
-                self.AnnoPathEdit.setText(self.anno_path)
-
-        save_thread = SaveThread(file=[self.mianno, self.midata],
-                                 file_path=self.anno_path)
-        saved = save_thread.save_anno()
+        if self.mianno is None or self.midata is None:
+            return False
+        path = self.anno_path
+        if not path:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Save annotation", self.config["gui"]["openpath"], "Text files (*.txt)")
+            if not path:
+                return False
+        try:
+            saved = SaveThread(file=[self.mianno, self.midata], file_path=path).save_anno()
+        except Exception as exc:
+            logger.exception("Annotation save failed")
+            QMessageBox.critical(self, "Save annotation", str(exc))
+            return False
         if saved and not just_save:
+            self.anno_path = path
+            self.AnnoPathEdit.setText(path)
             self.is_saved = True
+            self._pending_auto = False
             self.AnnotationPathLabel.setText("Annotation path:")
-        save_thread.quit()
+        return bool(saved)
 
     def save_data(self):
         """Export (cropped, channel-selected) data to ``.mat``/``.edf``."""
@@ -2741,8 +2804,12 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             self.state_spectral_dialog.nfftSpinBox.setValue(
                 int(float(self.config["spec"]["nfft_sec"])))
 
-        # Update the annotation state map if one is loaded
+        # Avoid restoring codes that no longer have a definition.
         if isinstance(self.mianno, MiAnnotation):
+            if set(self.mianno.state_map) - set(self.state_map_dict):
+                self._undo.clear()
+                self._redo.clear()
+                self._sync_history()
             self.mianno._state_map = self.state_map_dict
 
         # State names/colors are part of the hypnogram itself. Force a base
@@ -2780,7 +2847,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
 
     def auto_save(self):
         """Auto-save the annotation every 5 minutes when modified."""
-        if not self.is_saved:
+        if not self.is_saved and self.anno_path and not self._pending_auto:
             self.save_anno()
         self.save_timer.start(5 * 60 * 1000)
 
@@ -2799,7 +2866,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         Keys 1-9 map to states 1-9; key 0 maps to state 10 (when defined),
         supporting up to ten states.
         """
-        if Qt.Key.Key_0 <= event.key() <= Qt.Key.Key_9:
+        if Qt.Key.Key_0 <= event.key() <= Qt.Key.Key_9 and event.text() in tuple("0123456789"):
             num = int(event.text())
             state = 10 if num == 0 else num
             if state in self.state_map_dict.keys():
@@ -2819,7 +2886,9 @@ class MainWindow(QMainWindow, Ui_MiSleep):
                 QMessageBox.StandardButton.Yes)
 
             if box == QMessageBox.StandardButton.Yes:
-                self.save_anno()
+                if not self.save_anno():
+                    event.ignore()
+                    return
                 event.accept()
             elif box == QMessageBox.StandardButton.No:
                 event.accept()

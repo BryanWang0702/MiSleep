@@ -28,9 +28,9 @@ The name *MiSleep* comes from "**Mi**ce **Sleep**" and sounds like
   spectrogram and per-state spectral analysis.
 - **Event detection** — slow-wave activity (SWA) and sleep spindle
   detection with state-specific thresholds.
-- **Automatic sleep staging** — a LightGBM classifier (trained on
-  time- and frequency-domain features) and an optional PyTorch
-  causal-transformer model.
+- **LightGBM sleep staging** for offline annotation and a separate
+  [streaming Python API](docs/closed_loop.md) for live decision logging.
+  Ctrl+Z and Ctrl+Y undo and redo annotation edits.
 - **Analysis export** — per-hour and 12 h light/dark phase sleep
   statistics exported to Excel.
 - **Clean, modular architecture** — data, I/O, preprocessing, analysis,
@@ -53,10 +53,6 @@ git clone https://github.com/BryanWang0702/MiSleep.git
 cd misleepv3
 pip install -e ".[analysis,dev]"
 ```
-
-> **Note on PyTorch:** the causal-transformer auto-staging model requires
-> `torch`, which is not available on every platform. Install it
-> separately with `pip install "misleep[transformer]"`.
 
 ## Quick start
 

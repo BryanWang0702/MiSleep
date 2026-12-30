@@ -31,7 +31,6 @@ src/misleep/
 │   ├── features.py      #   auto-staging feature extraction
 │   ├── auto_stage.py    #   LightGBM auto staging
 │   ├── models/          #   packaged LightGBM models (data)
-│   └── transformer/     #   PyTorch causal transformer (lazy import!)
 ├── viz/                 # matplotlib plotting (no Qt dependency)
 │   ├── signals.py
 │   ├── spectral.py
@@ -166,14 +165,13 @@ pytest tests
 * Real-data round trips use the small example files in `tests/data/`.
 * GUI tests run with `QT_QPA_PLATFORM=offscreen` and are skipped when
   PySide6 is missing.
-* The transformer tests are skipped when PyTorch is missing.
 
 ## Packaging
 
 * `pyproject.toml` follows PEP 621. Package data (models, checkpoints,
   config, resources, `.ui` sources) is declared under
   `[tool.setuptools.package-data]` and `MANIFEST.in` (for sdists).
-* Optional dependency groups: `gui`, `analysis`, `transformer`, `full`,
+* Optional dependency groups: `gui`, `analysis`, `full`,
   `dev`.
 * The `misleep` console script is defined in `[project.scripts]`.
 * Versioning: single source of truth is `misleep/__init__.py`

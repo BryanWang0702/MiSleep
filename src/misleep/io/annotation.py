@@ -317,8 +317,18 @@ def save_misleep_anno(mianno, midata, file_path):
         "==========Sleep stage==========", "\n".join(sleep_state)
     ]
 
-    with open(file_path, "w", encoding="utf-8") as f:
-        f.write("\n".join(annos))
+    # Publish only complete files, including for periodic saves.
+    import os
+    from pathlib import Path
+    from tempfile import NamedTemporaryFile
+    target = Path(file_path).resolve()
+    tmp = NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write("\n".join(annos))
+        os.replace(tmp.name, target)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return True
 
 

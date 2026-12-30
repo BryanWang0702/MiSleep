@@ -24,6 +24,9 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from functools import lru_cache
+import gzip
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -87,16 +90,61 @@ def _numpy_pickle_compat(joblib_module):
 
 
 def models_path() -> Path:
-    """Return the path of the packaged benchmark models file."""
+    """Historical path for compatibility with callers accessing the old pickle."""
     return resource_dir("misleep.analysis.models") / "benchmark_models.pkl"
+
+
+class _ChannelModel:
+    """Minimal probability interface for unmodified channel-model tree text."""
+    def __init__(self, text, classes, n_features, iterations):
+        self.text = text
+        self.classes_ = np.asarray(classes)
+        self.n_features_in_ = n_features
+        self.best_iteration_ = iterations
+        self._native = None
+
+    @property
+    def booster_(self):
+        if self._native is None:
+            from .model import _import_lightgbm
+            native = _import_lightgbm().Booster(model_str=self.text)
+            if native.num_feature() != self.n_features_in_ or native.current_iteration() != self.best_iteration_:
+                raise ValueError("Channel model and schema disagree.")
+            self._native = native
+        return self._native
+
+    def predict_proba(self, X, num_iteration=None):
+        return self.booster_.predict(X, num_iteration=num_iteration, num_threads=2)
+
+
+def _native_models(path):
+    raw = gzip.decompress(path.read_bytes())
+    if hashlib.sha256(raw).hexdigest() != "c7bdab82505c53cbcc40c5e8be0c451fd8facccbedcf03ace9b25667474cdbe0":
+        raise ValueError("Invalid packaged channel models. Reinstall MiSleep.")
+    models = json.loads(raw)["models"]
+    for item in models.values():
+        for field in ("global_mean", "global_std", "priors", "hmm_A", "hmm_pi"):
+            item[field] = np.asarray(item[field])
+        classes = np.asarray(item.pop("classes"))
+        it = item.pop("iterations")
+        model = _ChannelModel(item.pop("booster"), classes, len(item["feature_names"]), it)
+        item["model_dict"] = {"classes_": classes, "best_iteration": it, "model": model}
+    return models
 
 
 @lru_cache(maxsize=4)
 def load_models(path=None):
-    """Load the six channel-combo benchmark models (cached)."""
-    import joblib
+    """Load the original six models as LightGBM text.
 
-    path = Path(path) if path else models_path()
+    Explicit non-bundled paths retain the legacy Joblib reader. Use these
+    only for trusted files. Normal inference never deserializes a pickle.
+    """
+    bundled = models_path()
+    native = bundled.with_name("channel_models.json.gz")
+    if path is None or Path(path).resolve() in (bundled.resolve(), native.resolve()):
+        return _native_models(native)
+    import joblib
+    path = Path(path)
     if not path.exists():
         raise FileNotFoundError(
             f"Model file not found: {path}. Make sure the package data is "
@@ -107,7 +155,9 @@ def load_models(path=None):
 
 def model_combo(site="F", use_emg=False, use_acc=False):
     """Return the benchmark model key for the given channel configuration."""
-    base = COMBO_BASE.get(str(site).upper(), "eegf")
+    if str(site).upper() not in COMBO_BASE or (use_acc and not use_emg):
+        raise ValueError("Legacy staging needs an F or P site. ACC requires EMG.")
+    base = COMBO_BASE[str(site).upper()]
     combo = base
     if use_emg:
         combo += "_emg"
@@ -135,6 +185,19 @@ def extract_recording(sig_map, sf, site="F", W=W, stride=STRIDE):
     """
     if sig_map.get("eeg") is None:
         raise ValueError("An EEG channel is required for auto staging.")
+    fs = float(sf)
+    if not np.isfinite(fs) or fs <= 106 or not fs.is_integer():
+        raise ValueError("The legacy 47–53 Hz notch needs an integer rate above 106 Hz. "
+                         "For parietal EEG and EMG use misleep.stage at rates of 100 Hz or higher.")
+    for key in ("eeg", "emg", "acc"):
+        if sig_map.get(key) is not None:
+            x = np.asarray(sig_map[key])
+            if (x.ndim != 1 or x.dtype.kind not in "fiu" or len(x) != len(sig_map["eeg"])
+                    or not np.isfinite(x).all()):
+                raise ValueError("Legacy channels must be finite, synchronous one-dimensional signals of equal length.")
+    model_combo(site, sig_map.get("emg") is not None, sig_map.get("acc") is not None)
+    if len(sig_map["eeg"]) / fs < W + EPOCH_S:
+        raise ValueError("Signal too short for the requested legacy windows.")
     renamed = {}
     if sig_map.get("eeg") is not None:
         renamed["EEG_F" if str(site).upper() == "F" else "EEG_P"] = \
@@ -172,6 +235,8 @@ def predict_model(model, sig_map, sf, site="F", temperature=0.3):
         label_sec  : per-second states, full recording length
         conf_sec   : per-second confidence, full recording length
     """
+    if not np.isfinite(temperature) or temperature <= 0:
+        raise ValueError("Temperature must be positive and finite.")
     r = extract_recording(sig_map, sf, site=site)
     if r["X"].shape[0] == 0:
         raise ValueError("Signal too short for auto staging.")
@@ -220,6 +285,7 @@ def predict_model(model, sig_map, sf, site="F", temperature=0.3):
             np.full(head, int(label_epoch[0])), pred_second,
             np.full(tail, int(label_epoch[-1]))])[:n_total]
 
+    conf_index = np.clip((np.arange(n_total)-w_head)//EPOCH_S, 0, len(prob_epoch)-1)
     out = {"label": label_epoch, "prob": prob_epoch, "probs": probs,
-           "label_sec": pred_second}
+           "label_sec": pred_second, "conf_sec": prob_epoch[conf_index]}
     return out

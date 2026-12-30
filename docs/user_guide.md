@@ -11,7 +11,7 @@ The main window follows the classic scoring workflow:
    * **File** — Load Data, Load Annotation, Save Annotation, Save Data,
      Exit
    * **Tools** — Add Line, Event Detection (SWA, Spindle), Auto Stage
-     (LightGBM, Transformer)
+     (LightGBM)
    * **Result** — State Spectral, Transfer Result
    * **Settings** — the in-application settings dialog (own menu)
    * **Help** — About, User Guide (with a link to the online
@@ -76,7 +76,7 @@ MiSleep fill it in, or load an existing one (see
 ### 3. Auto staging
 
 If you want a quick start, load a data file, then use **Tools →
-Auto Stage** (LightGBM or Causal Transformer) to generate an initial
+Auto Stage** (LightGBM) to generate an initial
 scoring which you can then correct by hand.
 
 ## Loading data and annotations
@@ -208,8 +208,13 @@ the display duration from the combo box (30 s – 1 h) or a custom value
 * **Auto Stage (LightGBM)** — automatic staging with the packaged model.
   Choose the EEG and EMG channels, EEG electrode site (F/P) and mouse age
   group (adult / ado / P30).
-* **Auto Stage (Causal Transformer)** — automatic staging with the
-  PyTorch causal-transformer model (requires `misleep[transformer]`).
+  Parietal EEG + EMG uses the frozen five-second model. Other supported
+  channel combinations retain the existing LightGBM route. Age is informational.
+  Review predictions before pressing Ctrl+S. Automatic saving pauses after
+  auto-staging until an explicit save. Ctrl+Z undoes a state edit, event
+  change or an entire auto-staging result. Ctrl+Y redoes it. Up to 80
+  changes are kept while working on one annotation. Undoing a saved edit
+  changes the in-memory annotation. Save again to update the file.
 
 ### Result
 

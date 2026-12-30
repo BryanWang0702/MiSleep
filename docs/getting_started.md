@@ -9,7 +9,6 @@
 * Optional:
   * `PySide6` — the graphical user interface (`misleep[gui]`)
   * `lightgbm` — LightGBM auto-staging (`misleep[analysis]`)
-  * `torch` — causal-transformer auto-staging (`misleep[transformer]`)
 
 ## Installation
 
@@ -21,16 +20,13 @@ pip install misleep
 # Everything for a full experience (adds LightGBM auto staging)
 pip install "misleep[full]"
 
-# Causal-transformer auto staging (PyTorch, not on all platforms)
-pip install "misleep[transformer]"
-
 # Development install from the repository
 git clone https://github.com/BryanWang0702/MiSleep.git
 cd misleepv3
 pip install -e ".[analysis,dev]"
 ```
 
-> **Note for Apple Silicon (macOS):** `torch` and `lightgbm` ship official
+> **Note for Apple Silicon (macOS):** `lightgbm` ships official
 > wheels for macOS arm64. PySide6 also provides macOS wheels, so the whole
 > stack works out of the box.
 

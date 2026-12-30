@@ -29,6 +29,7 @@ nav:
   - User guide: user_guide.md
   - Data formats: data_formats.md
   - Configuration: config_file.md
+  - Streaming LightGBM: closed_loop.md
   - API reference: api_reference.md
   - Developer guide: developer_guide.md
 

@@ -58,7 +58,7 @@
       <item>
        <widget class="QLabel" name="VersionLabel">
         <property name="text">
-         <string>Version: 0.3.4</string>
+         <string>Version: 0.3.5</string>
         </property>
        </widget>
       </item>

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "misleep"
-version = "0.3.4"
+version = "0.3.5"
 description = "MiSleep: Mice sleep EEG/EMG visualization, scoring, and analysis"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -61,10 +61,6 @@ gui = []
 analysis = [
     "lightgbm>=3.3",
 ]
-# Causal-transformer auto staging (requires PyTorch, not available on all platforms)
-transformer = [
-    "torch>=2.0",
-]
 # Everything needed for a full MiSleep experience
 full = [
     "lightgbm>=3.3",
@@ -108,11 +104,12 @@ include-package-data = true
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["misleep*"]
+exclude = ["misleep.analysis.transformer*"]
 
 [tool.setuptools.package-data]
 "misleep" = ["config/*.ini"]
-"misleep.analysis.models" = ["*.pkl"]
-"misleep.analysis.transformer.checkpoints" = ["*.pt"]
+"misleep.analysis.models" = ["*.pkl", "*.json.gz"]
+"misleep.staging" = ["*.json.gz"]
 "misleep.gui.resources" = ["*.png", "*.ico", "*.qrc"]
 "misleep.gui.uis" = ["*.ui"]
 

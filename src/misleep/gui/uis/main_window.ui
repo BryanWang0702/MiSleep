@@ -773,7 +773,6 @@
       <string>Auto Stage</string>
      </property>
      <addaction name="actionLightGBM"/>
-     <addaction name="actionCausalTransformer"/>
     </widget>
     <addaction name="actionAddLine"/>
     <addaction name="menuEvent_Detection"/>
@@ -851,11 +850,6 @@
   <action name="actionLightGBM">
    <property name="text">
     <string>LightGBM</string>
-   </property>
-  </action>
-  <action name="actionCausalTransformer">
-   <property name="text">
-    <string>CausalTransformer</string>
    </property>
   </action>
   <action name="actionConfig">

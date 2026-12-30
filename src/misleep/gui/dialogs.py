@@ -36,7 +36,7 @@ from misleep.gui.qt_utils import (
     get_base_path,
 )
 from misleep.gui.uis.about_ui import Ui_AboutDialog
-from misleep.gui.uis.auto_stage_causalTransformer_dialog_ui import Ui_AutoStageCausalTransformerDialog
+
 from misleep.gui.uis.auto_stage_lightGBM_dialog_ui import Ui_AutoStageLightGBMDialog
 from misleep.gui.uis.horizontal_line_dialog_ui import Ui_horizontal_line_dialog
 from misleep.gui.uis.label_dialog_ui import Ui_Dialog
@@ -877,6 +877,11 @@ class AutoStageLightGBMDialog(QDialog, Ui_AutoStageLightGBMDialog):
         self.setupUi(self)
         self.OKBt.clicked.connect(self.ok_event)
         self.CancelBt.clicked.connect(self.cancel_event)
+        self.SaveAnnoCheckbox.setText("Only fill unscored seconds (INIT)")
+        for control in (self.UseEMGCheckbox, self.UseACCCheckbox):
+            control.toggled.connect(self._sync_temperature)
+        self.EEGSiteCombox.currentIndexChanged.connect(self._sync_temperature)
+        self._sync_temperature()
         self.UseEMGCheckbox.toggled.connect(self._on_use_emg)
         self.UseACCCheckbox.toggled.connect(self._on_use_acc)
 
@@ -890,6 +895,12 @@ class AutoStageLightGBMDialog(QDialog, Ui_AutoStageLightGBMDialog):
         self.ACCchannelCombox.setCurrentIndex(len(channels) - 1)
         self.EMGchannelCombox.setEnabled(self.UseEMGCheckbox.isChecked())
         self.ACCchannelCombox.setEnabled(self.UseACCCheckbox.isChecked())
+
+    def _sync_temperature(self, *_):
+        fixed = (self.EEGSiteCombox.currentIndex() == 0 and self.UseEMGCheckbox.isChecked()
+                 and not self.UseACCCheckbox.isChecked())
+        self.HMMTemperatureSpin.setEnabled(not fixed)
+        self.HMMTemperatureSpin.setToolTip("Fixed for parietal EEG + EMG" if fixed else "")
 
     def _on_use_emg(self, checked):
         # The ACC model variants require EMG, so disable ACC with it.
@@ -920,23 +931,33 @@ class AutoStageLightGBMDialog(QDialog, Ui_AutoStageLightGBMDialog):
         from misleep.analysis.auto_stage import auto_stage_gbm
 
         eeg_idx = self.EEGChannelCombox.currentIndex()
-        EEG = deepcopy(midata.signals[eeg_idx])
-        EMG = (None if not self.UseEMGCheckbox.isChecked()
-               else deepcopy(midata.signals[self.EMGchannelCombox.currentIndex()]))
-        ACC = (None if not self.UseACCCheckbox.isChecked()
-               else deepcopy(midata.signals[self.ACCchannelCombox.currentIndex()]))
-        label = deepcopy(mianno._sleep_state)
-        sf = deepcopy(midata.sf[eeg_idx])
-
-        EEG_site = ["P", "F"][self.EEGSiteCombox.currentIndex()]
-        mouse_age = ["adult", "ado", "P30"][self.AgeCombox.currentIndex()]
-        temperature = self.HMMTemperatureSpin.value()
-
-        pred_label, conf = auto_stage_gbm(
-            EEG=EEG, EMG=EMG, label=label, sf=sf,
-            EEG_channel=EEG_site, mouse_age=mouse_age,
-            ACC=ACC, return_probs=True, temperature=temperature)
+        emg_idx = self.EMGchannelCombox.currentIndex() if self.UseEMGCheckbox.isChecked() else None
+        acc_idx = self.ACCchannelCombox.currentIndex() if self.UseACCCheckbox.isChecked() else None
+        indices = [i for i in (eeg_idx, emg_idx, acc_idx) if i is not None]
+        if min(indices) < 0 or len(set(indices)) != len(indices):
+            raise ValueError("Select distinct EEG, EMG and ACC channels.")
+        if any(str(mianno.state_map.get(k, "")).strip().upper() != name
+               for k, name in enumerate(("NREM", "REM", "WAKE", "INIT"), 1)):
+            raise ValueError("Expected 1 NREM, 2 REM, 3 Wake and 4 INIT.")
+        site = ["P", "F"][self.EEGSiteCombox.currentIndex()]
+        sf = midata.sf[eeg_idx]
+        eeg = midata.signals[eeg_idx]
+        emg = None if emg_idx is None else midata.signals[emg_idx]
+        parietal = site == "P" and emg is not None and acc_idx is None
+        if parietal:
+            from misleep.staging import stage
+            pred_label, conf = stage(eeg, emg, sf, emg_fs=midata.sf[emg_idx])
+        else:
+            if any(midata.sf[i] != sf or len(midata.signals[i]) != len(eeg) for i in indices):
+                raise ValueError("Selected channels must have matching sample rates and lengths.")
+            acc = None if acc_idx is None else midata.signals[acc_idx]
+            pred_label, conf = auto_stage_gbm(
+                EEG=eeg, EMG=emg, label=None, sf=sf, EEG_channel=site,
+                ACC=acc, return_probs=True, temperature=self.HMMTemperatureSpin.value())
+        if abs(len(pred_label) - len(mianno.sleep_state)) > 1:
+            raise ValueError("Recording and annotation lengths do not match.")
         save_anno = self.SaveAnnoCheckbox.isChecked()
+        mianno._auto_offset = 0. if parietal else 10.
 
         # Apply the predictions to the annotation. ``pred_label`` is
         # already aligned to the full recording (1 value per second).
@@ -956,76 +977,6 @@ class AutoStageLightGBMDialog(QDialog, Ui_AutoStageLightGBMDialog):
 
         return (pred_label, save_anno, mianno._auto_conf,
                 self.ConfidenceThresholdSpin.value())
-
-    def ok_event(self):
-        self.closed = False
-        self.hide()
-
-    def cancel_event(self):
-        self.closed = True
-        self.hide()
-
-    def closeEvent(self, event):
-        event.ignore()
-        self.closed = True
-        self.hide()
-
-
-class AutoStageCausalTransformerDialog(QDialog, Ui_AutoStageCausalTransformerDialog):
-    """Causal-transformer auto-staging dialog (requires PyTorch)."""
-
-    #: Whether the transformer backend is importable.
-    available = True
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setupUi(self)
-        self.OKBt.clicked.connect(self.ok_event)
-        self.CancelBt.clicked.connect(self.cancel_event)
-
-    def show_chs(self, channels):
-        self.EEGChannelCombox.clear()
-        self.EEGChannelCombox.addItems(channels)
-        self.EEGChannelCombox.setCurrentIndex(0)
-        self.EMGchannelCombox.clear()
-        self.EMGchannelCombox.addItems(channels)
-        self.EMGchannelCombox.setCurrentIndex(1)
-
-    def auto_stage(self, midata, mianno):
-        """Run transformer auto staging on the selected channels."""
-        try:
-            from misleep.analysis.transformer import AutoStageConfig, auto_stage_llm
-        except ImportError as e:
-            self.available = False
-            raise ImportError(
-                "The transformer auto-staging requires PyTorch. "
-                "Install it with: pip install 'misleep[transformer]'") from e
-
-        EEG_channel_idx = self.EEGChannelCombox.currentIndex()
-        EMG_channel_idx = self.EMGchannelCombox.currentIndex()
-        EEG = deepcopy(midata.signals[EEG_channel_idx])
-        EMG = deepcopy(midata.signals[EMG_channel_idx])
-        label = deepcopy(mianno._sleep_state)
-        sf = deepcopy(midata.sf[EEG_channel_idx])
-
-        config = AutoStageConfig()
-        config.sf = sf
-        config.label_stride_seconds = 5
-        config.output_stride_seconds = 5
-        label = downsample_by_most_frequent(label, 5)
-        pred_label = auto_stage_llm(EEG=EEG, EMG=EMG, label=label, config=config)
-        pred_label = [[each] * 5 for each in pred_label]
-        pred_label = [item for each in pred_label for item in each]
-        for idx in range(1, len(pred_label) - 1):
-            label_ = pred_label[idx]
-            if label_ == 4:
-                pred_label[idx] = 3
-            if label_ == 3 and pred_label[idx + 1] == 2:  # REM after Wake
-                pred_label[idx + 1] = 1
-            if pred_label[idx - 1] == pred_label[idx + 1] and pred_label[idx] != 3:
-                pred_label[idx] = pred_label[idx - 1]
-        save_anno = self.SaveAnnoCheckbox.isChecked()
-        return pred_label, save_anno
 
     def ok_event(self):
         self.closed = False
@@ -1163,6 +1114,7 @@ class EventListDialog(QDialog):
     def _add(self):
         main = self._main()
         mianno = main.mianno
+        before = main._snapshot(self._kind)
         if self._kind == "marker":
             labels = main.label_dialog.marker_label
             label, ok = QInputDialog.getItem(self, "Add marker", "Label:",
@@ -1176,6 +1128,9 @@ class EventListDialog(QDialog):
             if ok and label:
                 start = float(main.current_sec)
                 mianno.start_end.append([start, start + 5, label])
+        if not (ok and label):
+            return
+        main._remember(before)
         self._refresh()
         self._after_change()
 
@@ -1184,10 +1139,12 @@ class EventListDialog(QDialog):
         if row < 0:
             return
         mianno = self._main().mianno
+        before = self._main()._snapshot(self._kind)
         if self._kind == "marker":
             mianno.marker.pop(row)
         else:
             mianno.start_end.pop(row)
+        self._main()._remember(before)
         self._refresh()
         self._after_change()
 

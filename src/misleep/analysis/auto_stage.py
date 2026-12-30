@@ -133,11 +133,13 @@ def auto_stage_gbm(EEG, EMG, label, sf, EEG_channel="F", mouse_age="adult",
     -------
     list of int, or (list of int, ndarray) when ``return_probs`` is True.
         Per-second predicted state codes (1 = NREM, 2 = REM, 3 = Wake),
-        plus the per-epoch confidence when requested. The prediction may
-        be a few seconds shorter than the recording (window drop).
+        plus per-epoch confidence when requested. In this legacy path the
+        first 10 s and incomplete tail inherit the nearest prediction.
     """
     from misleep.analysis.autostage import benchmark as _bm
 
+    if not np.isfinite(sf) or sf <= 0:
+        raise ValueError("Sampling frequency must be positive and finite.")
     if EEG is None or len(np.asarray(EEG)) / sf < _bm.W + _bm.EPOCH_S:
         raise ValueError(
             "Signal too short for auto staging (need at least "

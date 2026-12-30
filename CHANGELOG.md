@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.5] — 2026-12-30
+
+### Added
+
+- Frozen LightGBM scoring for parietal EEG + EMG and an independent
+  causal Python interface for live or replayed signals. No target labels
+  or feature mapping. Other channel combinations use the existing
+  LightGBM models with native model text.
+- Ctrl+Z / Ctrl+Y for state labels, events and automatic scoring.
+
+### Changed
+
+- The GUI and distribution now offer LightGBM only. Older optional
+  transformer code remains in the repository for reference.
+- Auto-staging awaits explicit saving. Failed or cancelled saves keep
+  the session open. Annotation writes replace the file only on success.
+  Fixed confidence timing, duplicate channel selection and state edits
+  that extended past the end of the recording.
+
+
 ### Fixed
 
 - **Regular spectral export frequency grid**: State Spectral and the spectrum

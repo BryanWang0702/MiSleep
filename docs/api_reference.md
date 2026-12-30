@@ -128,12 +128,8 @@ Default state map: `{1: 'NREM', 2: 'REM', 3: 'Wake', 4: 'Init'}`.
   probabilities into state labels.
 * `model_path(mouse_age='adult', EEG_channel='F')` → Path — packaged
   benchmark model path.
-* `misleep.analysis.transformer.auto_stage_llm(EEG, EMG, label=None,
-  config=None)` → list — transformer auto staging (requires torch).
-* `misleep.analysis.transformer.AutoStageConfig` — dataclass of
-  preprocessing/finetune/output options.
-* `misleep.analysis.transformer.default_checkpoint_path()` → Path —
-  packaged transformer checkpoint path.
+* `misleep.staging.stage(eeg, emg, fs, *, emg_fs=None)` returns second labels and epoch support for parietal EEG and EMG.
+* `misleep.staging.ClosedLoopScorer` accepts streaming data. See the [streaming guide](closed_loop.md).
 
 ## Visualization (`misleep.viz`)
 
