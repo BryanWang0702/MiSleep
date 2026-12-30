@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.6] — 2026-12-30
+
+- Run automatic feature mapping internally for parietal EEG + EMG.
+  Offline scoring incorporates an EEG response correction. Streaming
+  uses past data only and now defaults to the stricter REM proposal rule.
+- Press F8 to open LightGBM auto-staging. Undo with Ctrl+Z before saving.
+- Show individual confidence scores up to two hours, then summarize
+  low-score density. Click a bar to inspect the lowest score in that bin.
+
+
 ## [0.3.5] — 2026-12-30
 
 ### Added

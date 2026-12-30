@@ -176,7 +176,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         self.hypo_figure.subplots_adjust(
             left=0.09, right=0.99, top=0.97, bottom=0.14)
         self.hypo_canvas = FigureCanvas(self.hypo_figure)
-        self.hypo_canvas.mpl_connect("button_release_event", self.click_hypo)
+        self._connect_hypnogram()
         self.hypo_axvline = self.hypo_ax.axvline(
             self.current_sec, color="gray", alpha=0.8)
 
@@ -517,6 +517,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         self.actionAddLine.triggered.connect(self.add_horizontal_line)
         self.actionSWA_detection.triggered.connect(self.swa_detection)
         self.actionSpindle_Detection.triggered.connect(self.spindle_detection)
+        self.actionLightGBM.setShortcut(QKeySequence("F8"))
         self.actionLightGBM.triggered.connect(self.auto_stage_LightGBM)
         self.menuTools.addSeparator()
         self.undo_action = self.menuTools.addAction("Undo annotation")
@@ -1082,7 +1083,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             self.hypo_figure.subplots_adjust(
                 left=0.09, right=0.99, top=0.97, bottom=0.14)
             self.hypo_canvas = FigureCanvas(self.hypo_figure)
-            self.hypo_canvas.mpl_connect("button_release_event", self.click_hypo)
+            self._connect_hypnogram()
             self.hypo_canvas.installEventFilter(self)
             self.HypnoArea.setWidget(self.hypo_canvas)
             self._hypo_conf_mode = False  # single-axes structure
@@ -1592,10 +1593,10 @@ class MainWindow(QMainWindow, Ui_MiSleep):
             self.hypo_figure.clf()
             if want_conf:
                 self.hypo_ax, self.hypo_conf_ax = self.hypo_figure.subplots(
-                    2, 1, sharex=True, height_ratios=[2, 1],
+                    2, 1, sharex=True, height_ratios=[3, 1],
                     gridspec_kw={"hspace": 0.22})
                 self.hypo_figure.subplots_adjust(
-                    left=0.09, right=0.99, top=0.97, bottom=0.14)
+                    left=0.14, right=0.955, top=0.97, bottom=0.18)
             else:
                 self.hypo_ax = self.hypo_figure.subplots()
                 self.hypo_figure.subplots_adjust(
@@ -1668,6 +1669,10 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         self.hypo_axvline = self.hypo_ax.axvline(
             self.current_sec, color="gray", alpha=0.8)
         self._hypo_transient.append(self.hypo_axvline)
+        if want_conf:
+            self._hypo_transient.append(self.hypo_conf_ax.axvline(
+                self.current_sec, color=resolved_theme(self._theme_name, self._tone_name)["accent"],
+                linewidth=1., zorder=5))
 
         if self.StartEndRadio.isChecked():
             for each in self.start_end_ms:
@@ -1687,30 +1692,45 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         self.hypo_figure.canvas.draw()
         self.hypo_figure.canvas.flush_events()
 
-    def _draw_confidence_chart(self):
-        """Draw the per-epoch confidence line + threshold line.
+    def _connect_hypnogram(self):
+        self.hypo_canvas.mpl_connect("button_release_event", self.click_hypo)
+        self.hypo_canvas.mpl_connect("motion_notify_event", self._confidence_hover)
 
-        One point per 5 s epoch (x = epoch centre), a dashed horizontal
-        line at the configured threshold. Static - it is part of the
-        cached hypnogram base and never recomputed on label edits or page
-        flips.
-        """
-        conf = np.asarray(self.mianno._auto_conf, dtype=float)
-        ax = self.hypo_conf_ax
-        ax.clear()
-        theme = resolved_theme(self._theme_name, self._tone_name)
-        thr = float(getattr(self, "_auto_stage_conf_threshold", 0.6))
-        offset = getattr(self.mianno, "_auto_offset", 10.0)
-        xs = offset + np.arange(len(conf)) * 5.0 + 2.5
-        ax.plot(xs, conf, color=theme["accent"], linewidth=0.9, zorder=2)
-        ax.axhline(thr, color=theme["danger"], linestyle="--",
-                   linewidth=1.0, zorder=3)
-        ax.set_ylim(0, 1)
-        ax.set_xlim(0, self.total_seconds)
-        ax.set_yticks([0.0, 0.5, 1.0])
-        ax.set_ylabel("conf", fontsize=8)
-        ax.set_xlabel("Time (s)")
-        ax.grid(axis="x", alpha=0.2)
+    def _confidence_hover(self, event):
+        if (self.mianno is None or event.xdata is None or not self._hypo_conf_mode
+                or event.inaxes is not getattr(self, "hypo_conf_ax", None)):
+            return
+        scores = getattr(self.mianno, "_auto_conf", None)
+        offset = getattr(self.mianno, "_auto_offset", 10.)
+        i = int((event.xdata-offset)//5)
+        if scores is None or not 0 <= i < len(scores):
+            return
+        sec = int(offset + 5*i)
+        value = scores[i]
+        score = f"{value:.1%}" if np.isfinite(value) else "unscored"
+        stamp = f"{sec//3600:02d}:{sec//60%60:02d}:{sec%60:02d}"
+        detail = "Click to inspect"
+        if self.total_seconds > 7200:
+            from .confidence_view import bin_size
+            size = bin_size(len(scores))
+            start = i // size * size
+            block = np.asarray(scores[start:start + size])
+            valid = np.isfinite(block)
+            nlow = int(np.sum(valid & (block < self._auto_stage_conf_threshold)))
+            detail = f"Low {nlow}/{valid.sum()}   |   Missing {(~valid).sum()}"
+            if nlow:
+                detail += "   |   Click for lowest score"
+        self.statusBar().showMessage(
+            f"{stamp}   Model support {score}   |   Threshold {self._auto_stage_conf_threshold:.0%}"
+            f"   |   {detail}", 2500)
+
+    def _draw_confidence_chart(self):
+        """Keep native time coordinates for navigation, even in the review overview."""
+        from .confidence_view import plot_confidence
+        plot_confidence(self.hypo_conf_ax, self.mianno._auto_conf,
+                        getattr(self.mianno, "_auto_offset", 10.), self.total_seconds,
+                        self._auto_stage_conf_threshold,
+                        resolved_theme(self._theme_name, self._tone_name))
 
     def redraw_all(self, second=0):
         """Validate ``second`` and redraw everything."""
@@ -2048,6 +2068,17 @@ class MainWindow(QMainWindow, Ui_MiSleep):
                 and event.inaxes is not getattr(self, "hypo_conf_ax", None):
             return
         current_sec = int(event.xdata)
+        if (event.inaxes is getattr(self, "hypo_conf_ax", None) and self._hypo_conf_mode
+                and self.total_seconds > 7200 and self.mianno is not None):
+            from .confidence_view import bin_size
+            scores = np.asarray(self.mianno._auto_conf)
+            offset = getattr(self.mianno, "_auto_offset", 10.)
+            size = bin_size(len(scores))
+            first = int((event.xdata-offset)//(size*5))*size
+            if 0 <= first < len(scores):
+                block = scores[first:first+size]
+                if np.isfinite(block).any() and np.nanmin(block) < self._auto_stage_conf_threshold:
+                    current_sec = int(offset + 5*(first + np.nanargmin(block)))
         self.redraw_all(second=current_sec)
 
     def scroller_change(self):

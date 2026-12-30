@@ -30,7 +30,7 @@ The name *MiSleep* comes from "**Mi**ce **Sleep**" and sounds like
   detection with state-specific thresholds.
 - **LightGBM sleep staging** for offline annotation and a separate
   [streaming Python API](docs/closed_loop.md) for live decision logging.
-  Ctrl+Z and Ctrl+Y undo and redo annotation edits.
+  F8 opens auto-staging. Ctrl+Z and Ctrl+Y undo and redo annotation edits.
 - **Analysis export** — per-hour and 12 h light/dark phase sleep
   statistics exported to Excel.
 - **Clean, modular architecture** — data, I/O, preprocessing, analysis,

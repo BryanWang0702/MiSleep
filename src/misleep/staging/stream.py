@@ -52,9 +52,9 @@ class Decision:
 class StreamOptions:
     """Epoch counts refer to 5 s. Cooldown and permitted delay are seconds.
 
-    rem_guard is an exploratory veto based on recent NREM support and
-    contemporaneous low tone with elevated theta. Classifier output is
-    unaffected. It can also suppress genuine REM episodes. preroll_s is a silent observation interval after each
+    The default REM guard requires full history evidence, recent NREM,
+    low muscle tone and elevated theta. It can suppress genuine episodes.
+    preroll_s is a silent observation interval after each
     reset. It never counts toward the consecutive proposal requirement.
     """
     target: int = 2
@@ -65,7 +65,7 @@ class StreamOptions:
     refresh: int = 180
     history: int = 4320
     max_lag_s: float = .5
-    rem_guard: bool = False
+    rem_guard: bool = True
     preroll_s: float = 0.
 
     def __post_init__(self):
@@ -81,7 +81,7 @@ class StreamOptions:
         if (not np.isfinite([self.cooldown_s,self.threshold,self.max_lag_s]).all() or
                 self.cooldown_s<0 or self.max_lag_s<0 or not 0<self.threshold<=1):
             raise ValueError("Invalid threshold, cooldown or lag.")
-        if not isinstance(self.rem_guard,bool) or (self.rem_guard and self.target!=2):
+        if not isinstance(self.rem_guard,bool):
             raise ValueError("rem_guard is a Boolean option for REM proposals only.")
         if (isinstance(self.preroll_s, (bool, np.bool_)) or
                 not isinstance(self.preroll_s, (float, int, np.floating, np.integer)) or
@@ -123,12 +123,28 @@ class _REMGuard:
         return self._check(old, cues)
 
     def _check(self, old, cues):
-        tone,ratio,peak=(cues+old)/2
-        if tone>=.1:
+        tone, ratio, peak, delta, theta, fast = (cues[:6]+old[:6])/2.
+        if tone >= .2 or fast >= 0. or cues[5] >= .35:
             return "high_muscle_tone"
-        if ratio<=0 or peak<=0:
+        if ratio <= .3 or delta >= .25 or (peak <= 0. and theta <= .25):
             return "weak_theta"
+        if cues[6] < .85 or cues[7] > .05:
+            return "weak_current_evidence"
         return ""
+
+
+def _discriminant(z, q):
+    """Predict grouping evidence for *subsequent* epochs, with fixed coefficients."""
+    y = q.argmax(axis=1)
+    n = np.bincount(y,minlength=3)
+    if n.min()<10:
+        return None
+    mu = np.stack([z[y==k].mean(axis=0) for k in range(3)])
+    e = z - mu[y]
+    cov = (e.T@e)/len(z)+.04*np.eye(z.shape[1])
+    w = np.linalg.solve(cov,mu.T)
+    b = -.5*np.diag(mu@w)+np.log(n)
+    return w,b
 
 
 class _Engine:
@@ -145,13 +161,14 @@ class _Engine:
         self.past = np.empty((0,len(FEATURES)),np.float32)
         self.quality = np.empty(0,np.uint8)
         self.ready = self.blocked = False
+        self.params = None
         self.next_update = self.cfg.warmup
         self.prob = None
         self.flags = ()
         self.last = -np.inf
         self.streak = 0
         self.fired = False
-        self.gate = _REMGuard() if self.cfg.rem_guard else None
+        self.gate = _REMGuard() if self.cfg.rem_guard and self.cfg.target == 2 else None
 
     def _normalize(self,x,valid):
         z = np.clip((x-self.center)/self.scale,-5.,5.)
@@ -170,13 +187,10 @@ class _Engine:
             self.flags = ("insufficient_history",)
             self.prob = None
             return
-        x = h[valid].astype(float)
-        lo,hi = np.percentile(x,[1,99],axis=0)
-        x = np.clip(x,lo,hi)
-        self.center = x.mean(axis=0)
-        self.scale = np.maximum(x.std(axis=0),1e-6)
-        self.blocked = valid.mean() < .95 or (quality == 0).mean() < .5
-        self.flags = ("poor_signal_history",) if self.blocked else ()
+        from ._stream_map import _fit
+        self.params = _fit(self.model, h, quality, _discriminant)
+        self.center, self.scale = self.params.stats
+        self.flags, self.blocked = self.params.flags, self.params.blocked
 
     def _infer(self,x,quality):
         if not self.ready:
@@ -186,7 +200,7 @@ class _Engine:
         n = len(x)
         a = np.concatenate((self.past[-3:],x))
         valid = (np.r_[self.quality[-3:],quality]&HARD)==0
-        z = self._normalize(a,valid)
+        z = self.params.apply(a,valid)
         u = context(z,valid,"past")[-n:]
         return self.model.state.predict(u,num_threads=1)
 
@@ -213,6 +227,9 @@ class _Engine:
             self.streak = 0
         elif epoch*SECONDS < self.cfg.preroll_s:
             reason = "preroll"
+            self.streak = 0
+        elif self.gate is not None and self.params.phase != "full":
+            reason = "insufficient_history"
             self.streak = 0
         elif label!=self.cfg.target or self.prob[label-1]<self.cfg.threshold:
             reason = "other_state" if label!=self.cfg.target else "low_support"
@@ -251,7 +268,8 @@ class _Engine:
             if self.gate is not None and self.ready:
                 valid = (q&HARD)==0
                 z = self._normalize(x,valid)
-                cues = z[:,[8,11,12]]
+                fast = self.params.fast_tone(x,valid)
+                cues = np.column_stack((z[:,[8,11,12,1,2]], fast, raw[:,1:3]))
             for j in range(n):
                 index = self.count+j
                 late = (arrival is not None and

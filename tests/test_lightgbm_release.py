@@ -171,7 +171,12 @@ def test_real_window_lightgbm_and_undo(fresh_config, monkeypatch):
         dialog.closed = False
     monkeypatch.setattr(dialog,"exec",accept)
     monkeypatch.setattr(window,"_ensure_dialog",lambda *args: dialog)
-    window.auto_stage_LightGBM()
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    window.activateWindow()
+    app.processEvents()
+    QTest.keyClick(window, Qt.Key.Key_F8)
+    app.processEvents()
     assert window._pending_auto, errors
     assert window._hypo_conf_mode and window.mianno.sleep_state != before
     assert window.hypo_conf_ax.lines[0].get_xdata()[0] == 2.5
@@ -181,3 +186,66 @@ def test_real_window_lightgbm_and_undo(fresh_config, monkeypatch):
     assert window._hypo_conf_mode
     window.is_saved = True
     window.close()
+
+@pytest.mark.parametrize("hours,step", [(1, 1), (24, 60)])
+def test_confidence_view_uses_raw_scores(hours, step):
+    from matplotlib.figure import Figure
+    from misleep.gui.confidence_view import plot_confidence
+    import numpy as np
+    scores = np.ones(hours*720)
+    scores[0],scores[2],scores[-1] = .7, np.nan, .2
+    before = scores.copy()
+    ax = Figure().subplots()
+    plot_confidence(ax, scores, 0, hours*3600, .8, {"accent":"blue"})
+    np.testing.assert_equal(scores,before)
+    assert ax.get_xlim()==(0, hours*3600)
+    if hours == 1:
+        np.testing.assert_equal(ax.lines[0].get_ydata(),scores)
+        assert len(ax.lines[0].get_xdata()) == 720
+    else:
+        bars = ax.containers[0]
+        assert len(bars)==288
+        assert bars[0].get_height()==pytest.approx(1/59)
+        assert bars[-1].get_height()==pytest.approx(1/60)
+        assert bars[0].get_width()==300
+
+
+def test_stream_strict_default_waits_for_evidence():
+    pytest.importorskip("lightgbm")
+    from misleep.staging import StreamOptions, replay_features, extract_features
+    a, b = signals(seconds=1000)
+    results = replay_features(extract_features(a, b, 128),
+                              options=StreamOptions(threshold=.01,stable=1))
+    assert all(not d.proposal for d in results)
+    assert any(d.label != 4 for d in results)
+
+def test_confidence_click_and_hover():
+    from misleep.gui.main_window import MainWindow
+    ax = object()
+    scores = np.ones(17280)
+    scores[75] = .42
+    scores[81] = .67
+    scores[64] = np.nan
+    messages, times = [], []
+    win = SimpleNamespace(hypo_ax=object(), hypo_conf_ax=ax, _hypo_conf_mode=True,
+        total_seconds=86400, mianno=SimpleNamespace(_auto_conf=scores,_auto_offset=0.),
+        _auto_stage_conf_threshold=.8, redraw_all=lambda second: times.append(second),
+        statusBar=lambda: SimpleNamespace(showMessage=lambda msg, ms: messages.append(msg)))
+    e = SimpleNamespace(inaxes=ax, xdata=400.)
+    MainWindow.click_hypo(win, e)
+    MainWindow._confidence_hover(win, e)
+    assert times==[375] and "Low 2/59" in messages[-1] and "Missing 1" in messages[-1]
+    e.inaxes=win.hypo_ax
+    MainWindow.click_hypo(win, e)
+    assert times[-1]==400
+
+
+def test_parietal_api_end_to_end():
+    pytest.importorskip("lightgbm")
+    from misleep.staging import stage
+    from misleep import auto_stage_gbm
+    a,b = signals(seconds=3600)
+    y, scores = stage(a,b,128)
+    other, conf = auto_stage_gbm(a,b,None,128,EEG_channel="P",return_probs=True)
+    assert other == y and len(y)==3600 and len(scores)==720
+    np.testing.assert_allclose(conf,scores)

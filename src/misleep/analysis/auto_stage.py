@@ -100,11 +100,11 @@ def result_constraints(pred_prob):
 
 def auto_stage_gbm(EEG, EMG, label, sf, EEG_channel="F", mouse_age="adult",
                    ACC=None, return_probs=False, temperature=0.1):
-    """Auto-stage a recording with the benchmark LightGBM models.
+    """Auto-stage a recording with frozen LightGBM models.
 
-    All mouse ages use the same model; ``mouse_age`` is kept for API
-    compatibility. The channel combo (EEG site x EMG x ACC) selects which
-    of the six benchmark models is used - ACC requires EMG.
+    Parietal EEG with EMG and no ACC uses the automatic per-recording
+    mapping and fixed decoding settings of misleep.staging.stage. Other
+    combinations use the older channel models. ACC requires EMG.
 
     Parameters
     ----------
@@ -133,13 +133,18 @@ def auto_stage_gbm(EEG, EMG, label, sf, EEG_channel="F", mouse_age="adult",
     -------
     list of int, or (list of int, ndarray) when ``return_probs`` is True.
         Per-second predicted state codes (1 = NREM, 2 = REM, 3 = Wake),
-        plus per-epoch confidence when requested. In this legacy path the
+        plus per-epoch support when requested. The parietal EEG+EMG path
+        returns 4 for unavailable data. For other channel combinations the
         first 10 s and incomplete tail inherit the nearest prediction.
     """
     from misleep.analysis.autostage import benchmark as _bm
 
     if not np.isfinite(sf) or sf <= 0:
         raise ValueError("Sampling frequency must be positive and finite.")
+    if EEG is not None and str(EEG_channel).upper() == "P" and EMG is not None and ACC is None:
+        from misleep.staging import stage
+        result = stage(EEG, EMG, sf)
+        return result if return_probs else result[0]
     if EEG is None or len(np.asarray(EEG)) / sf < _bm.W + _bm.EPOCH_S:
         raise ValueError(
             "Signal too short for auto staging (need at least "

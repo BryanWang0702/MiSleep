@@ -14,7 +14,7 @@ from ._context import context, normalize, feature_names, edge_features, posterio
 from .features import HARD, extract_features
 from functools import lru_cache
 
-_DIGEST = {'causal': '6953dc896b750c994e5d8b06359f19055194491656811779c05c26cde546d318', 'reference': '9500bd4e95a0d8ea664f0081ad8b4ae59584c1e22abb627436aaeddafac46768'}
+_DIGEST = {'causal': '5d9628fbdbf003bbc164b4e2685431bc112c81e62d73e6feddd723a644404079', 'reference': '40a95010b98407dd6970f7d9b3bef700e55d9c209fb5c8dda36d44ececa212da'}
 
 def _lightgbm():
     try:
@@ -74,8 +74,12 @@ def stage(eeg, emg, fs, *, emg_fs=None):
         raise ValueError("At least 60 s of usable EEG and EMG are required.")
     model = load_model("reference")
     z = normalize(ft.values, valid)
-    p = model.predict(z, valid, threads=2)
+    from ._activation import extract_activation
+    from ._response import aligned_features
+    activation = extract_activation(eeg, emg, fs, emg_fs=emg_fs)
     edge = model.edges(z, valid, threads=2)
+    aligned = aligned_features(ft, activation, model, z, edge)
+    p = model.predict(aligned, valid, threads=2)
     post = posterior(p, valid, model.metadata["transitions"], boundary=edge)
     labels = np.full(int(ft.duration), 4, dtype=int)
     code = post.argmax(axis=1) + 1

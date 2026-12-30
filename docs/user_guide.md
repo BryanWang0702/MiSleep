@@ -208,7 +208,10 @@ the display duration from the combo box (30 s – 1 h) or a custom value
 * **Auto Stage (LightGBM)** — automatic staging with the packaged model.
   Choose the EEG and EMG channels, EEG electrode site (F/P) and mouse age
   group (adult / ado / P30).
-  Parietal EEG + EMG uses the frozen five-second model. Other supported
+  Press **F8** to open the dialog. Parietal EEG + EMG uses the frozen
+  five-second model and automatic feature mapping in the background.
+  The [confidence plot](closed_loop.md#reading-the-confidence-plot) shows
+  per-epoch scores for short recordings and low-score density for long ones. Other supported
   channel combinations retain the existing LightGBM route. Age is informational.
   Review predictions before pressing Ctrl+S. Automatic saving pauses after
   auto-staging until an explicit save. Ctrl+Z undoes a state edit, event
