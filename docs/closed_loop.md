@@ -1,6 +1,6 @@
-# LightGBM sleep staging in MiSleep 0.3.7
+# LightGBM sleep staging in MiSleep 0.3.5
 
-Install from the v0.3.7 checkout with `python -m pip install ".[analysis]"`.
+Install from the pypi-0.3.5 checkout with `python -m pip install ".[analysis]"`.
 MiSleep handles normalization and feature mapping internally. Both paths
 use frozen LightGBM classifiers. No target labels or manual calibration
 examples are needed. Use simultaneous parietal EEG and EMG.
@@ -53,7 +53,7 @@ for a chronological replay with timely arrival at each window.
   Mapping only uses earlier completed epochs. It can be partial after
   20 minutes and complete from 30 minutes if there is enough evidence.
   A one-hour run may yield scores without a single eligible proposal.
-  If switching from 0.3.5, review logs before using this revised policy.
+  Review logs before using this policy with a new recording setup.
   The REM-specific veto applies only when the target is REM.
 - After a discontinuity stop feeding the scorer, discard the interrupted
   chunk, realign to a five-second boundary and call

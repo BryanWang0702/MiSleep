@@ -40,6 +40,10 @@ The name *MiSleep* comes from "**Mi**ce **Sleep**" and sounds like
 
 ## Installation
 
+For the PyPI 0.3.5 source use the Git tag `pypi-0.3.5`. This release
+includes the changes through development snapshot `v0.3.7`.
+
+
 ```bash
 # Base install - includes everything (data, I/O, preprocessing, analysis,
 # visualization AND the PySide6 GUI)

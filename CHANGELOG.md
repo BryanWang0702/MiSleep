@@ -7,28 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.3.7] — 2026-12-30
-
-- Ctrl+L replaces F8 for opening LightGBM auto-staging.
-
-## [0.3.6] — 2026-12-30
-
-- Run automatic feature mapping internally for parietal EEG + EMG.
-  Offline scoring incorporates an EEG response correction. Streaming
-  uses past data only and now defaults to the stricter REM proposal rule.
-- Press F8 to open LightGBM auto-staging. Undo with Ctrl+Z before saving.
-- Show individual confidence scores up to two hours, then summarize
-  low-score density. Click a bar to inspect the lowest score in that bin.
-
-
 ## [0.3.5] — 2026-12-30
 
 ### Added
 
-- Frozen LightGBM scoring for parietal EEG + EMG and an independent
-  causal Python interface for live or replayed signals. No target labels
-  or feature mapping. Other channel combinations use the existing
-  LightGBM models with native model text.
+- Frozen LightGBM scoring with automatic feature mapping for parietal EEG
+  and EMG. Offline scoring incorporates an EEG response correction.
+  Streaming uses past data only and defaults to the stricter REM proposal
+  rule. Neither route requires target labels.
+- Ctrl+L opens LightGBM auto-staging. View individual confidence scores
+  up to two hours and low-score density for longer recordings.
+  Click a bar to inspect the lowest score in that bin.
 - Ctrl+Z / Ctrl+Y for state labels, events and automatic scoring.
 
 ### Changed
