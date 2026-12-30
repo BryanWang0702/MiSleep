@@ -23,7 +23,7 @@ wipe your personal settings. Open the user file from the GUI via
 
 | key | default | meaning |
 |-----|---------|---------|
-| `version` | `v0.3.6` | displayed in the About dialog |
+| `version` | `v0.3.7` | displayed in the About dialog |
 | `updatetime` | `2026/09/30` | displayed in the About dialog |
 | `marker` | `['half_signal', 'first REM', ...]` | marker label list (label picker) |
 | `startend` | `['high_theta', 'REM', ...]` | start-end label list (label picker) |
@@ -48,7 +48,7 @@ wipe your personal settings. Open the user file from the GUI via
 
 ```ini
 [gui]
-version = v0.3.6
+version = v0.3.7
 updatetime = 2026/09/30
 marker = ['half_signal', 'first REM', 'WindEEG', 'W-R', 'maker']
 startend = ['high_theta', 'REM', 'Wake', 'Spindle', 'SWA', 'start end label', 'start end label']

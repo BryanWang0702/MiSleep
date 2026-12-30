@@ -1,6 +1,6 @@
-# LightGBM sleep staging in MiSleep 0.3.6
+# LightGBM sleep staging in MiSleep 0.3.7
 
-Install from the v0.3.6 checkout with `python -m pip install ".[analysis]"`.
+Install from the v0.3.7 checkout with `python -m pip install ".[analysis]"`.
 MiSleep handles normalization and feature mapping internally. Both paths
 use frozen LightGBM classifiers. No target labels or manual calibration
 examples are needed. Use simultaneous parietal EEG and EMG.
@@ -73,7 +73,7 @@ def annotate(eeg, emg, fs):
     return labels_per_second, support_per_epoch
 ```
 
-Press **F8** to open the LightGBM dialog with Parietal, EEG and EMG selected and ACC off.
+Press **Ctrl+L** to open the LightGBM dialog with Parietal, EEG and EMG selected and ACC off.
 The GUI and `misleep.auto_stage_gbm` with `EEG_channel="P"`, EMG and
 no ACC use this function. Offline scoring blends EEG and muscle evidence,
 then adjusts the EEG features using a source reference and the observed

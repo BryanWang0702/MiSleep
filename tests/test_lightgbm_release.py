@@ -176,6 +176,8 @@ def test_real_window_lightgbm_and_undo(fresh_config, monkeypatch):
     window.activateWindow()
     app.processEvents()
     QTest.keyClick(window, Qt.Key.Key_F8)
+    assert not window._pending_auto
+    QTest.keyClick(window, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
     app.processEvents()
     assert window._pending_auto, errors
     assert window._hypo_conf_mode and window.mianno.sleep_state != before

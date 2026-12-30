@@ -517,7 +517,7 @@ class MainWindow(QMainWindow, Ui_MiSleep):
         self.actionAddLine.triggered.connect(self.add_horizontal_line)
         self.actionSWA_detection.triggered.connect(self.swa_detection)
         self.actionSpindle_Detection.triggered.connect(self.spindle_detection)
-        self.actionLightGBM.setShortcut(QKeySequence("F8"))
+        self.actionLightGBM.setShortcut(QKeySequence("Ctrl+L"))
         self.actionLightGBM.triggered.connect(self.auto_stage_LightGBM)
         self.menuTools.addSeparator()
         self.undo_action = self.menuTools.addAction("Undo annotation")

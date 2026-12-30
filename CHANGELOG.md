@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.7] — 2026-12-30
+
+- Ctrl+L replaces F8 for opening LightGBM auto-staging.
+
 ## [0.3.6] — 2026-12-30
 
 - Run automatic feature mapping internally for parietal EEG + EMG.
